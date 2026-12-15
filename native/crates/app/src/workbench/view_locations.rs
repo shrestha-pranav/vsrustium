@@ -64,13 +64,20 @@ pub(super) fn is_generated_container(id: &str) -> bool {
     id.starts_with(GENERATED_PREFIX)
 }
 
-/// A view that can move: its id, name, default container and `containerIcon`.
+/// A view's id, name, default container and `containerIcon` for the Move View commands.
 #[derive(Clone, Copy)]
 pub(super) struct MovableView {
     pub id: &'static str,
     pub name: &'static str,
     pub default_container: &'static str,
     pub icon: &'static str,
+}
+
+impl MovableView {
+    /// viewsExtensionPoint.ts `addViews`: `canMoveView: viewContainer?.id !== REMOTE`.
+    pub(super) fn can_move(&self) -> bool {
+        self.default_container != super::view_containers::REMOTE_EXPLORER
+    }
 }
 
 /// What a Move View pick stands for.
@@ -97,8 +104,8 @@ impl Workbench {
         self.profile_storage.lock().unwrap().set(VIEWS_CUSTOMIZATIONS_KEY, customizations.to_string());
     }
 
-    /// The views with `canMoveView`, in their containers' order: the side bar's, the panel's, then the extensions'
-    /// tree views.
+    /// Views in their containers' order: the side bar's, the panel's, then the extensions' tree views.
+    /// A remote view participates in layout but cannot move (`MovableView::can_move`).
     pub(super) fn movable_views(&self) -> Vec<MovableView> {
         let view = |id, name, default_container, icon| MovableView { id, name, default_container, icon };
         let mut views = vec![
@@ -594,7 +601,7 @@ impl Workbench {
         let mut entries = Vec::new();
         let mut views = Vec::new();
         for (part, container, title) in self.containers_by_location() {
-            let shown: Vec<MovableView> = self.views_in(container).into_iter().filter(|view| self.movable_view_shown(view) && self.can_move_view(view.id)).collect();
+            let shown: Vec<MovableView> = self.views_in(container).into_iter().filter(|view| view.can_move() && self.movable_view_shown(view)).collect();
             if shown.is_empty() {
                 continue;
             }
@@ -647,7 +654,7 @@ impl Workbench {
             drop(crate::dialog::show_message_box(window, crate::dialog::InTests::Refuse, PromptLevel::Critical, "There is no view currently focused.", None, &["OK"], None, cx));
             return;
         };
-        let Some(view) = self.movable_view(view).filter(|view| self.can_move_view(view.id)) else {
+        let Some(view) = self.movable_view(view).filter(MovableView::can_move) else {
             drop(crate::dialog::show_message_box(window, crate::dialog::InTests::Refuse, PromptLevel::Critical, "The currently focused view is not movable.", None, &["OK"], None, cx));
             return;
         };

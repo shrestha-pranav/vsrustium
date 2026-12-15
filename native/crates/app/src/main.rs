@@ -825,10 +825,23 @@ fn restores_last_session(startup: &WindowRequest) -> bool {
     !(startup.development.is_some() || startup.profile.is_forced() || startup.screenshot.is_some() || startup.export_default_keybindings.is_some() || startup.open_url.is_some())
 }
 
-/// app.ts `openFirstWindow`: `hasCliArgs || hasFolderURIs || hasFileURIs`, the paths a start opens in place of the last
-/// session.
+/// app.ts `openFirstWindow`: the paths a start opens in place of the last session. Only count a `--file-uri`
+/// that opens a remote window until `CommandLine::from_args` handles local file uris (port/notes.md "Remote (proposal)").
 pub(crate) fn has_cli_paths(parsed: &argv::ParsedArgs) -> bool {
-    !parsed.positional.is_empty() || ["folder-uri", "file-uri"].iter().any(|id| parsed.values.contains_key(*id))
+    !parsed.positional.is_empty() || parsed.values.contains_key("folder-uri") || parsed.strings("file-uri").into_iter().any(|uri| remote_authority::authority_of_uri(uri).is_some())
+}
+
+#[test]
+fn only_remote_file_uris_count_as_cli_paths() {
+    let has_paths = |args: &[&str]| {
+        let parsed = argv::parse_and_validate(&args.iter().map(|arg| arg.to_string()).collect::<Vec<_>>()).unwrap().0;
+        has_cli_paths(&parsed)
+    };
+    assert!(!has_paths(&["--file-uri", "file:///tmp/a.txt"]));
+    assert!(!has_paths(&["--file-uri", "vscode-remote:///no-authority"]));
+    assert!(has_paths(&["--file-uri", "file:///tmp/a.txt", "--file-uri", "vscode-remote://ssh-remote%2Btest/home/test/a.txt"]));
+    assert!(has_paths(&["--file-uri", "file:///tmp/a.txt", "b.txt"]));
+    assert!(has_paths(&["--folder-uri", "file:///tmp"]));
 }
 
 fn last_session_windows(user_data: &Path, cli_paths: bool, opens_documents: bool) -> Vec<windows_state::WindowState> {
